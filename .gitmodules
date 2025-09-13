@@ -1,0 +1,8 @@
+[submodule "ms-auth"]
+	path = ms-auth
+	url = git@github.com:AddsDev/ms-auth.git
+	branch = develop
+[submodule "ms-loan-applications"]
+	path = ms-loan-applications
+	url = git@github.com:AddsDev/ms-loan-applications.git
+	branch = develop

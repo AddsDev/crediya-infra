@@ -1,0 +1,24 @@
+.idea/
+.env
+# MS
+ms-loan-applications/**
+ms-auth/**
+
+# EXCEPCIONES JAR de bootJar
+
+!ms-auth/
+!ms-auth/**/build/
+!ms-auth/**/build/libs/
+!ms-auth/**/build/libs/*.jar
+
+!ms-loan-applications/
+!ms-loan-applications/**/build/
+!ms-loan-applications/**/build/libs/
+!ms-loan-applications/**/build/libs/*.jar
+
+# EXCEPCIONES Flyway
+!ms-auth/**/src/main/resources/db/migration/
+!ms-auth/**/src/main/resources/db/migration/**
+
+!ms-loan-applications/**/src/main/resources/db/migration/
+!ms-loan-applications/**/src/main/resources/db/migration/**

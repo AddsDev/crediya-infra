@@ -1,0 +1,175 @@
+name: crediya-local
+networks:
+  credi-ya-net:
+    driver: bridge
+
+volumes:
+  auth_pg_data:
+  loan_pg_data:
+  auth_keys:
+
+services:
+  
+  # AUTH
+  postgres-auth-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${AUTH_POSTGRES_DB}
+      POSTGRES_USER: ${AUTH_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${AUTH_POSTGRES_PASSWORD}
+    volumes:
+      - auth_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AUTH_POSTGRES_USER} -d ${AUTH_POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging:
+      driver: "json-file"
+      options: { max-size: "10m", max-file: "3" }
+    networks: [credi-ya-net]
+    ports:
+      - "${AUTH_PG_HOST_PORT:-5432}:5432"
+
+  flyway-auth:
+    image: flyway/flyway:11.11.0
+    depends_on:
+      postgres-auth-db:
+        condition: service_healthy
+    command: >
+      -url=jdbc:postgresql://postgres-auth-db:${AUTH_PG_PORT}/${AUTH_POSTGRES_DB}
+      -user=${AUTH_POSTGRES_USER}
+      -password=${AUTH_POSTGRES_PASSWORD}
+      -schemas=${AUTH_DB_SCHEMA}
+      -defaultSchema=${AUTH_DB_SCHEMA}
+      -connectRetries=30
+      -baselineOnMigrate=false
+      -locations=filesystem:/flyway/sql
+      migrate
+    volumes:
+      - ./ms-auth/infrastructure/driven-adapters/r2dbc-postgresql/src/main/resources/db/migration:/flyway/sql:ro
+    logging:
+      driver: "json-file"
+      options: { max-size: "10m", max-file: "3" }
+    networks: [credi-ya-net]
+
+  auth-service:
+    build:
+      context: ./ms-auth
+      dockerfile: deployment/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres-auth-db:
+        condition: service_healthy
+      flyway-auth:
+        condition: service_completed_successfully
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SERVER_PORT: ${AUTH_SERVER_PORT:-8080}
+
+      # JWT / CORS
+      APP_JWT_ISSUER: ${AUTH_APP_JWT_ISSUER}
+      APP_JWT_AUDIENCE: ${AUTH_APP_JWT_AUDIENCE}
+      APP_JWT_ACCESS_TTL_SECONDS: ${AUTH_APP_JWT_ACCESS_TTL_SECONDS}
+      APP_JWT_REFRESH_TTL_SECONDS: ${AUTH_APP_JWT_REFRESH_TTL_SECONDS}
+      CORS_ALLOWED_ORIGINS: ${AUTH_CORS_ALLOWED_ORIGINS}
+
+      # DB
+      DB_HOST: postgres-auth-db
+      DB_PORT: ${AUTH_PG_PORT}
+      DB_NAME: ${AUTH_POSTGRES_DB}
+      DB_SCHEMA: ${AUTH_DB_SCHEMA}
+      DB_USER: ${AUTH_POSTGRES_USER}
+      DB_PASSWORD: ${AUTH_POSTGRES_PASSWORD}
+    ports:
+      - "${AUTH_HOST_PORT:-8081}:8080"
+    volumes:
+      - auth_keys:/home/spring/.crediya/keys
+    logging:
+      driver: "json-file"
+      options: { max-size: "10m", max-file: "3" }
+    networks: [credi-ya-net]
+
+  # LOAN
+  postgres-loan-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${LOAN_POSTGRES_DB}
+      POSTGRES_USER: ${LOAN_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${LOAN_POSTGRES_PASSWORD}
+    volumes:
+      - loan_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${LOAN_POSTGRES_USER} -d ${LOAN_POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging:
+      driver: "json-file"
+      options: { max-size: "10m", max-file: "3" }
+    networks: [credi-ya-net]
+    ports:
+      - "${LOAN_PG_HOST_PORT:-5433}:5432"
+
+  flyway-loan:
+    image: flyway/flyway:11.11.0
+    depends_on:
+      postgres-loan-db:
+        condition: service_healthy
+    command: >
+      -url=jdbc:postgresql://postgres-loan-db:${LOAN_PG_PORT}/${LOAN_POSTGRES_DB}
+      -user=${LOAN_POSTGRES_USER}
+      -password=${LOAN_POSTGRES_PASSWORD}
+      -schemas=${LOAN_DB_SCHEMA}
+      -defaultSchema=${LOAN_DB_SCHEMA}
+      -connectRetries=30
+      -baselineOnMigrate=false
+      -locations=filesystem:/flyway/sql
+      migrate
+    volumes:
+      - ./ms-loan-applications/infrastructure/driven-adapters/r2dbc-postgresql/src/main/resources/db/migration:/flyway/sql:ro
+    logging:
+      driver: "json-file"
+      options: { max-size: "10m", max-file: "3" }
+    networks: [credi-ya-net]
+
+  loan-service:
+    build:
+      context: ./ms-loan-applications
+      dockerfile: deployment/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres-loan-db:
+        condition: service_healthy
+      flyway-loan:
+        condition: service_completed_successfully
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SERVER_PORT: ${LOAN_SERVER_PORT:-8080}
+
+      # JWT / CORS 
+      AUTH_JWKS_URI: ${LOAN_APP_JWT_ISSUER}
+      AUTH_ISSUER_URI: ${LOAN_APP_JWT_AUDIENCE}
+      CORS_ALLOWED_ORIGINS: ${LOAN_CORS_ALLOWED_ORIGINS}
+
+      # EMAIL VALIDATOR
+      EMAIL_VALIDATOR_BASE_URL: ${LOAN_EMAIL_VALIDATOR_BASE_URL}
+      EMAIL_VALIDATOR_CONNECT_TIMEOUT: ${LOAN_EMAIL_VALIDATOR_CONNECT_TIMEOUT}
+      EMAIL_VALIDATOR_READ_TIMEOUT: ${LOAN_EMAIL_VALIDATOR_READ_TIMEOUT}
+      EMAIL_VALIDATOR_DEFAULT_RETRY_ATTEMPTS: ${LOAN_EMAIL_VALIDATOR_DEFAULT_RETRY_ATTEMPTS}
+
+      # DB
+      DB_HOST: postgres-loan-db
+      DB_PORT: ${LOAN_PG_PORT}
+      DB_NAME: ${LOAN_POSTGRES_DB}
+      DB_SCHEMA: ${LOAN_DB_SCHEMA}
+      DB_USER: ${LOAN_POSTGRES_USER}
+      DB_PASSWORD: ${LOAN_POSTGRES_PASSWORD}
+    ports:
+      - "${LOAN_HOST_PORT:-8082}:8080"
+    logging:
+      driver: "json-file"
+      options: { max-size: "10m", max-file: "3" }
+    networks: [credi-ya-net]
